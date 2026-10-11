@@ -5,9 +5,10 @@
 #  define MAX_INPUT_BUFFER_SIZE 256
 #endif
 
-/// The delay in ms between two connection attempts
+/// The delay in ms when no client has sent any data: 0 = no delay, so that
+/// the processing in loop() (e.g. audio) is not blocked
 #ifndef NO_CONNECT_DELAY_MS
-#  define NO_CONNECT_DELAY_MS 10
+#  define NO_CONNECT_DELAY_MS 0
 #endif
 
 /// Defines the client timeout in ms

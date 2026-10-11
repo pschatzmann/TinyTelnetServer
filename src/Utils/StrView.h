@@ -49,7 +49,7 @@ class StrView {
   /// assigs a value
   virtual void set(const char* alt) {
     if (alt == nullptr) {
-      this->len = 0;
+      clear();
     } else {
       int new_len = strlen(alt);
       grow(new_len);
@@ -157,8 +157,9 @@ class StrView {
 
   /// adds a character
   virtual void add(const char c) {
-    if (!isConst() && len < maxlen - 1) {
-      grow(this->length() + 1);
+    if (isConst()) return;
+    grow(this->length() + 2);
+    if (len < maxlen - 1) {
       chars[len] = c;
       chars[++len] = 0;
     }
@@ -167,20 +168,21 @@ class StrView {
   /// checks if the string equals indicated parameter string
   virtual bool equals(const char* str) {
     if (str == nullptr) return false;
-    return strcmp(this->chars, str) == 0;
+    return strcmp(safeChars(), str) == 0;
   }
 
   /// checks if the string starts with the indicated substring
   virtual bool startsWith(const char* str) {
     if (str == nullptr) return false;
     int len = strlen(str);
-    return strncmp(this->chars, str, len) == 0;
+    return strncmp(safeChars(), str, len) == 0;
   }
 
   /// checks if the string ends with the indicated substring
   virtual bool endsWith(const char* str) {
     if (str == nullptr) return false;
     int endlen = strlen(str);
+    if (endlen > len) return false;
     return strncmp(this->chars + (len - endlen), str, endlen) == 0;
   }
 
@@ -188,6 +190,7 @@ class StrView {
   virtual bool endsWithIgnoreCase(const char* str) {
     if (str == nullptr) return false;
     int endlen = strlen(str);
+    if (endlen > len) return false;
     return strncmp_i(this->chars + (len - endlen), str, endlen) == 0;
   }
 
@@ -335,12 +338,14 @@ class StrView {
 
   /// shift characters to the right -> we just move the pointer
   virtual void operator<<(int n) {
+    if (n <= 0) return;
+    if (n > len) n = len;
     if (isConst()) {
       this->chars += n;
-      this->len -= n;
     } else {
-      memmove(this->chars, this->chars + n, len + 1);
+      memmove(this->chars, this->chars + n, len - n + 1);
     }
+    this->len -= n;
   }
 
   virtual char operator[](int index) { return chars[index]; }
@@ -360,23 +365,23 @@ class StrView {
   /// checks if the indicated string is equal to the current string
   virtual bool operator==(const StrView& alt) const {
     if (this->len != alt.len) return false;
+    if (this->len == 0) return true;
     return strncmp(this->chars, alt.chars, this->len) == 0;
   }
 
   /// checks if the indicated string is equal to the current string
   virtual bool operator==(const char* alt) const {
+    if (alt == nullptr) return false;
+    if ((size_t)this->len != strlen(alt)) return false;
+    if (this->len == 0) return true;
     return strncmp(this->chars, alt, this->len) == 0;
   }
 
   /// checks if the indicated string is different from the current string
-  virtual bool operator!=(const StrView& alt) const {
-    return strncmp(this->chars, alt.chars, this->len) != 0;
-  }
+  virtual bool operator!=(const StrView& alt) const { return !(*this == alt); }
 
   /// checks if the indicated string is different from the current string
-  virtual bool operator!=(const char* alt) const {
-    return strncmp(this->chars, alt, this->len) != 0;
-  }
+  virtual bool operator!=(const char* alt) const { return !(*this == alt); }
 
   /// provides the string value as const char*
   virtual const char* c_str() { return chars; }
@@ -459,9 +464,9 @@ class StrView {
 
   /// limits the length of the string (by adding a delimiting 0)
   virtual void setLength(int len, bool addZero = true) {
-    if (!isConst() && addZero) {
+    if (!isConst() && addZero && len >= 0 && len <= this->len) {
       this->savedChar = chars[len];
-      this->savedLen = len;
+      this->savedLen = this->len;
       this->len = len;
       chars[len] = 0;
     }
@@ -470,7 +475,7 @@ class StrView {
   /// undo the last setLength call
   virtual void setLengthUndo() {
     if (savedLen >= 0) {
-      chars[len] = savedChar;
+      chars[this->len] = savedChar;
       this->len = savedLen;
       savedLen = -1;
     }
@@ -488,7 +493,7 @@ class StrView {
       }
       return true;
     } else {
-      this->chars[0] = 0;
+      if (this->chars != nullptr && !isConst()) this->chars[0] = 0;
       this->len = 0;
     }
     return false;
@@ -507,20 +512,22 @@ class StrView {
     len = strlen(chars);
   }
 
-  /// count number of indicated characters as position
+  /// provides the position of the first character which is not the indicated
+  /// character, starting at startPos
   virtual int count(char c, int startPos) {
     for (int j = startPos; j < len; j++) {
       if (chars[j] != c) {
         return j;
       }
     }
-    return 0;
+    return len;
   }
 
   /// remove leading spaces
   virtual void ltrim() {
     if (chars == nullptr) return;
-    int n = count(' ', 0);
+    int n = 0;
+    while (n < len && isspace(chars[n])) n++;
     if (n > 0) *this << n;
   }
 
@@ -528,7 +535,7 @@ class StrView {
   virtual void rtrim() {
     if (chars == nullptr) return;
     if (!isConst()) {
-      while (isspace(chars[len])) {
+      while (len > 0 && isspace(chars[len - 1])) {
         len--;
         chars[len] = 0;
       }
@@ -557,6 +564,7 @@ class StrView {
       int move_len = this->len - pos + 1;
       memmove(chars + pos + insert_len, chars + pos, move_len);
       strncpy(chars + pos, str, insert_len);
+      this->len += insert_len;
     }
   }
 
@@ -687,7 +695,7 @@ class StrView {
     if (pos >= 0) {
       for (int j = pos + 1; j < len; j++) {
         if (isdigit(chars[j])) {
-          pos++;
+          result++;
         } else {
           break;
         }
@@ -736,6 +744,9 @@ class StrView {
 
   /// only supported in subclasses
   virtual bool grow(int newMaxLen) { return false; }
+
+  /// provides the chars or an empty string if not allocated
+  const char* safeChars() const { return chars == nullptr ? "" : chars; }
 
   static char* itoa(int n, char s[]) {
     int i, sign;

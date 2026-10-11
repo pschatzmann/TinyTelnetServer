@@ -64,8 +64,7 @@ class Vector {
       return *this;
     }
     iterator operator+(int offset) {
-      pos_ += offset;
-      return iterator(ptr + offset, offset);
+      return iterator(ptr + offset, pos_ + offset);
     }
     bool operator==(iterator it) { return ptr == it.getPtr(); }
     bool operator<(iterator it) { return ptr < it.getPtr(); }
@@ -191,7 +190,7 @@ class Vector {
   void push_front(T &value) {
     resize_internal(len + 1, true);
     // memmove(p_data,p_data+1,len*sizeof(T));
-    for (int j = len; j >= 0; j--) {
+    for (int j = len - 1; j >= 0; j--) {
       p_data[j + 1] = p_data[j];
     }
     p_data[0] = value;
@@ -201,7 +200,7 @@ class Vector {
   void push_front(T &&value) {
     resize_internal(len + 1, true);
     // memmove(p_data,p_data+1,len*sizeof(T));
-    for (int j = len; j >= 0; j--) {
+    for (int j = len - 1; j >= 0; j--) {
       p_data[j + 1] = p_data[j];
     }
     p_data[0] = value;
@@ -251,12 +250,12 @@ class Vector {
 
   T &operator[](int index) {
     assert(p_data != nullptr);
-    assert(index < len);
+    assert(index >= 0 && index < len);
     return p_data[index];
   }
 
   T &operator[](const int index) const {
-    assert(index < len);
+    assert(index >= 0 && index < len);
     return p_data[index];
   }
 
@@ -339,10 +338,11 @@ class Vector {
   }
 
   void reset() {
-    clear();
-    shrink_to_fit();
-    deleteArray(p_data, size());  // delete [] this->p_data;
+    // release all allocated elements (not only the used ones)
+    deleteArray(p_data, bufferLen);  // delete [] this->p_data;
     p_data = nullptr;
+    bufferLen = 0;
+    len = 0;
   }
 
  protected:
@@ -366,9 +366,7 @@ class Vector {
           // clear to prevent double release
           memset((void *)oldData, 0, len * sizeof(T));
         }
-        if (shrink) {
-          cleanup(oldData, newSize, oldBufferLen);
-        }
+        // deleteArray calls the destructor of all elements
         deleteArray(oldData, oldBufferLen);  // delete [] oldData;
       }
     }
@@ -390,12 +388,6 @@ class Vector {
 #else
     delete[] oldData;
 #endif
-  }
-
-  void cleanup(T *data, int from, int to) {
-    for (int j = from; j < to; j++) {
-      data[j].~T();
-    }
   }
 };
 

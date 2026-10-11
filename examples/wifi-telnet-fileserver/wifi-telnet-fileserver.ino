@@ -38,8 +38,13 @@ void login() {
 }
 
 bool setupSD() {
+#ifdef ESP32
+  // only the ESP32 supports the definition of the SPI pins
   SPI.begin(PIN_SD_CARD_CLK, PIN_SD_CARD_MISO, PIN_SD_CARD_MOSI,
             PIN_SD_CARD_CS);
+#else
+  SPI.begin();
+#endif
   if (!SD.begin(PIN_SD_CARD_CS)) {
     Serial.println("Card Mount Failed");
     return false;

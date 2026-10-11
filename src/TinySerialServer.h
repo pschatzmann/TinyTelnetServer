@@ -51,6 +51,7 @@ class TinySerialServer {
     TELNET_LOGI("available: %d bytes", stream.available());
     char input[max_input_buffer_size];
     int len = readLine(stream, input, max_input_buffer_size);
+    if (len <= 0) return false;
     return processCommand(input, stream);
   }
 
@@ -124,8 +125,9 @@ class TinySerialServer {
         out.println(command->parameter_help);
       } else {
         out.print(">Command: ");
-        out.print(command->cmd);
-        out.println(": No help available");
+        out.print(help_cmd);
+        out.println(command == nullptr ? ": Unknown command"
+                                       : ": No help available");
       }
       out.println();
     }
@@ -133,20 +135,17 @@ class TinySerialServer {
     return true;
   }
 
-  /// Reads a line delimited by '\n' from the Stream
+  /// Reads a line delimited by '\n' from the Stream and returns its length
   int readLine(Stream& in, char* str, int max) {
     memset(str, 0, max);
-    int index = 0;
-    if (in.available() > 0) {
-      index = in.readBytesUntil('\n', str, max);
-      str[index - 1] = '\0';  // null termination character
-      // special logic for Windows line endings
-      if (str[index - 2] == '\r') {
-        str[index - 2] = '\0';  // remove carriage return if present
-        index--;
-      }
+    if (in.available() <= 0) return 0;
+    // the terminator is not stored: keep space for the null termination
+    int len = in.readBytesUntil('\n', str, max - 1);
+    // special logic for Windows line endings
+    if (len > 0 && str[len - 1] == '\r') {
+      str[--len] = '\0';  // remove carriage return if present
     }
-    return index - 1;
+    return len;
   }
 
   /// Processes the command and returns the result output via Client
@@ -173,7 +172,7 @@ class TinySerialServer {
       TELNET_LOGE("Command ignored: %s", input);
       return false;
     }
-    TELNET_LOGE("Command: %s", input);
+    TELNET_LOGI("Command: %s", input);
 
     cmd = input;
     char delimiter;
@@ -214,32 +213,40 @@ class TinySerialServer {
     return true;
   }
 
-  // / Splits the string into head and tail at the first comma
+  /// Splits the string into head and tail at the first separator: str and
+  /// tail can be the same object
   void split(telnet::Str& str, telnet::Str& head, telnet::Str& tail,
              char sep = ',') {
-    // Use single quotes for aruments with spaces
+    // Use single or double quotes for aruments with spaces
     str.trim();
     int start_pos = 0;
     int end_pos = -1;
-    if (str.startsWith("'")) {
-      end_pos = str.indexOf("'", 1);
+    int next_pos = -1;
+    if (str.startsWith("'") || str.startsWith("\"")) {
+      const char quote[2] = {str[0], 0};
       start_pos = 1;  // Skip the first quote
-    } else if (str.startsWith("\"")) {
-      // Use of quotes for aruments with spaces
-      end_pos = str.indexOf("\"", 1);
-      start_pos = 1;  // Skip the first quote
+      end_pos = str.indexOf(quote, 1);
+      next_pos = end_pos + 1;  // Skip the closing quote
     } else {
       end_pos = str.indexOf(sep);
+      next_pos = end_pos;
     }
 
     if (end_pos == -1) {
-      head = str;
+      head.substr(str, start_pos, str.length());
       tail = "";
     } else {
       head.substr(str, start_pos, end_pos);
-      tail.substr(str, end_pos + start_pos, str.length());
+      // skip spaces and the separator
+      while (next_pos < str.length() && isspace(str[next_pos])) next_pos++;
+      if (next_pos < str.length() && str[next_pos] == sep) next_pos++;
+      telnet::Str rest;
+      rest.substr(str, next_pos, str.length());
+      tail = rest;
       tail.trim();
     }
+    // quoted values are kept as is
+    if (start_pos == 0) head.trim();
     TELNET_LOGI("head: '%s' - len: %d", head.c_str(), head.length());
     TELNET_LOGI("tail: '%s' - len: %d", tail.c_str(), tail.length());
   }

@@ -12,7 +12,7 @@ See https://play.google.com/store/apps/details?id=com.serasidis.karadio.rc
 
 ## Supported Commands
 
-  - cli.play: Start a Station by id  e.g. cli.play("0")
+  - cli.play: Start a Station by id  e.g. cli.play("1"). Ids are 1-based as reported by cli.list; cli.play("0") stops the playback
 
 ```
       ##CLI.NAMESET#: 0 lafabrik
@@ -101,45 +101,6 @@ See https://play.google.com/store/apps/details?id=com.serasidis.karadio.rc
 ```
 
 
-  - cli.instant: Immediately play a station
-
-```
-      ##CLI.STOPPED# from cli instantplay
-      ##CLI.ICY0#:  FREEDOM
-      ##CLI.ICY3#:  http:\/\/www.audiorealm.com
-      ##CLI.ICY4#:  Various
-      ##CLI.ICY5#:  96
-      ##CLI.ICY6#:  My station description
-      ##CLI.ICY7#:  ice-samplerate=44100;ice-bitrate=96;ice-channels=2
-      ##CLI.META#: 
-      ##CLI.PLAYING#
-```
-
-  - cli.name("name")
-
-```
-      ##CLI.NAMESET#: 92 ALBUMROCK.MIAMI
-```
-
-  - cli.url("url")		: the name or ip of the station to instant play
-
-```
-      ##CLI.URLSET#: uk4.internet-radio.com
-```
-
-  - cli.path("/path")	: the path of the station to instant play
-
-```
-      ##CLI.PATHSET#: /
-```
-  
-  - cli.port("xxxx")	: the port number of the station to instant play
-
-```
-      ##CLI.PORTSET#: 8081
-```
-
-
   - cli.info: Show current station info
 
 ```
@@ -164,15 +125,14 @@ See https://play.google.com/store/apps/details?id=com.serasidis.karadio.rc
       Release: 2.4, Revision: 0, KaRadio32
 ```
 
-  - sys.boot: Reboot the system
- 
-
 Out implementations does not provide
 
 - CLI.OVOLSET
 - CLI.ICYn
 - CLI.META
 - SYS.DATE
+- cli.instant, cli.name, cli.url, cli.path, cli.port
+- sys.boot
 
 Error
 

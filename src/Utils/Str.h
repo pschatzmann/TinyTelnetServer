@@ -136,7 +136,7 @@ class Str : public StrView {
     // save result
     grow(new_size);
     strcpy(chars, result);
-    this->len = strlen(temp);
+    this->len = new_size;
   }
 
   /// decodes a url encoded string
@@ -145,7 +145,7 @@ class Str : public StrView {
     size_t i = 0;
     size_t result_idx = 0;
     while (i < len) {
-      if (chars[i] == '%') {
+      if (chars[i] == '%' && i + 2 < len) {
         szTemp[0] = chars[i + 1];
         szTemp[1] = chars[i + 2];
         chars[result_idx] = strToBin(szTemp);
@@ -154,7 +154,7 @@ class Str : public StrView {
         chars[result_idx] = ' ';
         i++;
       } else {
-        chars[result_idx] += chars[i];
+        chars[result_idx] = chars[i];
         i++;
       }
       result_idx++;
@@ -175,6 +175,8 @@ class Str : public StrView {
     int tmp_maxlen = maxlen;
     len = other.len;
     maxlen = other.maxlen;
+    other.len = tmp_len;
+    other.maxlen = tmp_maxlen;
     vector.swap(other.vector);
     chars = vector.data();
     other.chars = other.vector.data();
@@ -211,7 +213,7 @@ class Str : public StrView {
     } else if (isspace(c)) {
       snprintf(result, maxLen, "%s", "+");
     } else {
-      snprintf(result, maxLen, "%%%X%X", c >> 4, c % 16);
+      snprintf(result, maxLen, "%%%02X", (unsigned char)c);
     }
   }
 

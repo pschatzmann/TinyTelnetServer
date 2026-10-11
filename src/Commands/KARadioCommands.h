@@ -19,7 +19,7 @@ static Vector<const char*> input_files_refs;
  * - etc
  *
  * Implements KA-Radio CLI commands with proper prefixes:
- * - cli.play: Start a station by id
+ * - cli.play: Start a station by id (1-based as in cli.list, 0 stops)
  * - cli.start: Start playback of current station or resume playback
  * - cli.stop: Stop playback
  * - cli.vol: Get or set volume
@@ -29,12 +29,7 @@ static Vector<const char*> input_files_refs;
  * - cli.next: Move to next preset
  * - cli.prev: Move to previous preset
  * - cli.info: Show current station info
- * - cli.instant: Immediately play a station
- *   - cli.url: set url
- *   - cli.path: set path
- *   - cli.port: set port
  * - sys.version: Get firmware version
- * - sys.boot: Reboot the system
  *
  * @copyright GPLv3
  */
@@ -67,7 +62,7 @@ class KARadioCommands {
     const char* no_parameters = ": no parameters";
     server.addCommand("cli.start", cmd_play, no_parameters);
     server.addCommand("cli.play", cmd_play, ": play(\"no\")");
-    server.addCommand("cli.stop", cmd_stop), no_parameters;
+    server.addCommand("cli.stop", cmd_stop, no_parameters);
     server.addCommand("cli.vol", cmd_volume, ": cli.vol[(\"0-254\")]");
     server.addCommand("cli.vol+", cmd_volup, no_parameters);
     server.addCommand("cli.vol-", cmd_voldown, no_parameters);
@@ -75,11 +70,6 @@ class KARadioCommands {
     server.addCommand("cli.next", cmd_next, no_parameters);
     server.addCommand("cli.prev", cmd_prev, no_parameters);
     server.addCommand("cli.info", cmd_info, no_parameters);
-    // server.addCommand("cli.instant", cmd_instant);
-    //  server.addCommand("cli.name", cmd_name);
-    //  server.addCommand("cli.url", cmd_url);
-    //  server.addCommand("cli.path", cmd_path);
-    //  server.addCommand("cli.port", cmd_port);
 
     // Register SYS commands
     server.addCommand("sys.version", cmd_version, no_parameters);
@@ -122,19 +112,20 @@ class KARadioCommands {
   static bool cmd_play(telnet::Str& cmd, telnet::Vector<telnet::Str> parameters,
                        Print& out, TinySerialServer* self) {
     KARadioCommands* commands = (KARadioCommands*)self->getReference();
-    AudioPlayer& player = commands->audioPlayer();
     if (commands == nullptr || commands->p_player == nullptr) {
       TELNET_LOGE("%s", "KA-Radio communication not initialized");
       return false;
     }
+    AudioPlayer& player = commands->audioPlayer();
 
     // Format: cli.play [id]
     if (parameters.size() == 1) {
       // Send command to KA-Radio
       int idx = parameters[0].toInt();
       TELNET_LOGI("Setting index to %d", idx);
-      player.setIndex(idx);
-      player.play();
+      // ids are 1-based (as reported by cli.list); 0 stops playback
+      if (idx > 0) player.setIndex(idx - 1);
+      player.setActive(idx > 0);
     } else {
       // Resume playback
       player.play();
@@ -151,11 +142,11 @@ class KARadioCommands {
   static bool cmd_stop(telnet::Str& cmd, telnet::Vector<telnet::Str> parameters,
                        Print& out, TinySerialServer* self) {
     KARadioCommands* commands = (KARadioCommands*)self->getReference();
-    AudioPlayer& player = commands->audioPlayer();
     if (commands == nullptr || commands->p_player == nullptr) {
       TELNET_LOGE("%s", "KA-Radio communication not initialized");
       return false;
     }
+    AudioPlayer& player = commands->audioPlayer();
 
     player.stop();
     out.println();
@@ -170,25 +161,23 @@ class KARadioCommands {
                          telnet::Vector<telnet::Str> parameters, Print& out,
                          TinySerialServer* self) {
     KARadioCommands* commands = (KARadioCommands*)self->getReference();
-    AudioPlayer& player = commands->audioPlayer();
     if (commands == nullptr || commands->p_player == nullptr) {
       TELNET_LOGE("%s", "KA-Radio communication not initialized");
       return false;
     }
+    AudioPlayer& player = commands->audioPlayer();
 
     // Format: cli.vol [0-254]
     if (parameters.size() == 1) {
       // Set volume
       int volume = atoi(parameters[0].c_str());
       if (volume > 254) volume = 254;
-      if (volume < 0 ) volume = 0;
+      if (volume < 0) volume = 0;
       player.setVolume(static_cast<float>(volume) / 254.0);
     }
-    
-    // Get current volume
-    int volume = player.volume() * 254.0;
+
     out.println();
-    printVolume(commands->audioPlayer(), out);
+    printVolume(player, out);
 
     return true;
   }
@@ -200,20 +189,19 @@ class KARadioCommands {
                         telnet::Vector<telnet::Str> parameters, Print& out,
                         TinySerialServer* self) {
     KARadioCommands* commands = (KARadioCommands*)self->getReference();
-    AudioPlayer& player = commands->audioPlayer();
-    if (commands == nullptr) {
+    if (commands == nullptr || commands->p_player == nullptr) {
       TELNET_LOGE("%s", "KA-Radio communication not initialized");
       return false;
     }
+    AudioPlayer& player = commands->audioPlayer();
 
     float volume = player.volume();
     volume += 0.05;
     if (volume > 1.0) volume = 1.0;
     player.setVolume(volume);
 
-    int ivolume = player.volume() * 254.0;
     out.println();
-    printVolume(commands->audioPlayer(), out);
+    printVolume(player, out);
     return true;
   }
 
@@ -224,21 +212,19 @@ class KARadioCommands {
                           telnet::Vector<telnet::Str> parameters, Print& out,
                           TinySerialServer* self) {
     KARadioCommands* commands = (KARadioCommands*)self->getReference();
-    AudioPlayer& player = commands->audioPlayer();
     if (commands == nullptr || commands->p_player == nullptr) {
       TELNET_LOGE("%s", "KA-Radio communication not initialized");
       return false;
     }
+    AudioPlayer& player = commands->audioPlayer();
 
     float volume = player.volume();
-    ;
     volume -= 0.05;
     if (volume < 0.0) volume = 0.0;
     player.setVolume(volume);
 
-    int ivolume = player.volume() * 254.0;
     out.println();
-    printVolume(commands->audioPlayer(), out);
+    printVolume(player, out);
     return true;
   }
 
@@ -292,11 +278,11 @@ class KARadioCommands {
   static bool cmd_next(telnet::Str& cmd, telnet::Vector<telnet::Str> parameters,
                        Print& out, TinySerialServer* self) {
     KARadioCommands* commands = (KARadioCommands*)self->getReference();
-    AudioPlayer& player = commands->audioPlayer();
     if (commands == nullptr || commands->p_player == nullptr) {
       TELNET_LOGE("%s", "KA-Radio communication not initialized");
       return false;
     }
+    AudioPlayer& player = commands->audioPlayer();
 
     player.next();
     out.println();
@@ -310,56 +296,17 @@ class KARadioCommands {
   static bool cmd_prev(telnet::Str& cmd, telnet::Vector<telnet::Str> parameters,
                        Print& out, TinySerialServer* self) {
     KARadioCommands* commands = (KARadioCommands*)self->getReference();
-    AudioPlayer& player = commands->audioPlayer();
     if (commands == nullptr || commands->p_player == nullptr) {
       TELNET_LOGE("%s", "KA-Radio communication not initialized");
       return false;
     }
+    AudioPlayer& player = commands->audioPlayer();
 
     player.previous();
     out.println();
     printPlaying(*commands, player, out);
     return true;
   }
-
-  // /**
-  //  * @brief Immediately play a station
-  //  */
-  // static bool cmd_instant(telnet::Str& cmd,
-  //                         telnet::Vector<telnet::Str> parameters, Print& out,
-  //                         TinySerialServer* self) {
-  //   KARadioCommands* commands = (KARadioCommands*)self->getReference();
-  //   if (commands == nullptr || commands->p_player == nullptr) {
-  //     TELNET_LOGE("%s", "KA-Radio communication not initialized");
-  //     return false;
-  //   }
-  //   AudioPlayer& player = commands->audioPlayer();
-  //   Str& name = commands->name;
-  //   Str& url = commands->url;
-  //   Str& path = commands->path;
-  //   int& port = commands->port;
-
-  //   if (parameters.size() == 1) {
-  //     player.setPath(parameters[0].c_str());
-  //   } else {
-  //     Str result;
-  //     if (port == 443)
-  //       result.add("https://");
-  //     else
-  //       result.add("http://");
-  //     result.add(url.c_str());
-  //     result.add(path.c_str());
-  //     TELNET_LOGE("instant: %s", url.c_str());
-  //     player.setPath(result.c_str());
-  //   }
-
-  //   player.play();
-
-  //   out.println();
-  //   printPlaying(*commands, player, out);
-
-  //   return true;
-  // }
 
   /**
    * @brief Show current radio info
@@ -372,114 +319,10 @@ class KARadioCommands {
       return false;
     }
 
-    int volume = commands->audioPlayer().volume() * 254.0;
     out.println();
     printPlaying(*commands, commands->audioPlayer(), out);
     return true;
   }
-
-  // /**
-  //  * @brief Get or set name
-  //  */
-  // static bool cmd_name(telnet::Str& cmd, telnet::Vector<telnet::Str>
-  // parameters,
-  //                      Print& out, TinySerialServer* self) {
-  //   KARadioCommands* commands = (KARadioCommands*)self->getReference();
-  //   if (commands == nullptr || commands->p_player == nullptr) {
-  //     TELNET_LOGE("%s", "KA-Radio communication not initialized");
-  //     return false;
-  //   }
-
-  //   Str& name = commands->name;
-  //   // Format: cli.url [url]
-  //   if (parameters.size() == 1) {
-  //     // Set URL
-  //     name = parameters[0].c_str();
-  //   }
-
-  //   out.println();
-  //   out.print("##CLI.NAMESET#: ");
-  //   out.println(name.c_str());
-
-  //   return true;
-  // }
-
-  // /**
-  //  * @brief Get or set url
-  //  */
-  // static bool cmd_url(telnet::Str& cmd, telnet::Vector<telnet::Str>
-  // parameters,
-  //                     Print& out, TinySerialServer* self) {
-  //   KARadioCommands* commands = (KARadioCommands*)self->getReference();
-  //   if (commands == nullptr || commands->p_player == nullptr) {
-  //     TELNET_LOGE("%s", "KA-Radio communication not initialized");
-  //     return false;
-  //   }
-
-  //   // Format: cli.path [path]
-  //   Str& url = commands->url;
-  //   if (parameters.size() == 1) {
-  //     url = parameters[0].c_str();
-  //   }
-
-  //   out.println();
-  //   out.print("##CLI.URLSET#: ");
-  //   out.println(url.c_str());
-
-  //   return true;
-  // }
-
-  // /**
-  //  * @brief Get or set path
-  //  */
-  // static bool cmd_path(telnet::Str& cmd, telnet::Vector<telnet::Str>
-  // parameters,
-  //                      Print& out, TinySerialServer* self) {
-  //   KARadioCommands* commands = (KARadioCommands*)self->getReference();
-  //   if (commands == nullptr || commands->p_player == nullptr) {
-  //     TELNET_LOGE("%s", "KA-Radio communication not initialized");
-  //     return false;
-  //   }
-
-  //   // Format: cli.path [path]
-  //   Str& path = commands->path;
-  //   if (parameters.size() == 1) {
-  //     path = parameters[0].c_str();
-  //   }
-
-  //   out.println();
-  //   out.print("##CLI.PATHSET#: ");
-  //   out.println(path.c_str());
-
-  //   return true;
-  // }
-
-  // /**
-  //  * @brief Get or set port
-  //  */
-  // static bool cmd_port(telnet::Str& cmd, telnet::Vector<telnet::Str>
-  // parameters,
-  //                      Print& out, TinySerialServer* self) {
-  //   KARadioCommands* commands = (KARadioCommands*)self->getReference();
-  //   if (commands == nullptr || commands->p_player == nullptr) {
-  //     TELNET_LOGE("%s", "KA-Radio communication not initialized");
-  //     return false;
-  //   }
-
-  //   // Format: cli.port [number]
-  //   int& port = commands->port;
-  //   if (parameters.size() == 1) {
-  //     // Set port
-  //     port = parameters[0].toInt();
-  //     TELNET_LOGE("port %d", port);
-  //   }
-
-  //   out.println();
-  //   out.print("##CLI.PORTSET#: ");
-  //   out.println(port);
-
-  //   return true;
-  // }
 
   /**
    * @brief Get firmware version
@@ -544,21 +387,18 @@ class KARadioCommands {
                            Print& out) {
     printURL(commands, player, out);
     printVolume(player, out);
-    out.println(player.isActive() ? "##CLI.PLAYING#" : "CLI.STOPPED");
+    out.println(player.isActive() ? "##CLI.PLAYING#" : "##CLI.STOPPED#");
   }
 
-  /// print file name w/o extension
+  /// print file name w/o directory and extension
   static void printKey(Print& out, const char* name) {
-      Str key{name};
+    Str key{name};
     int start = key.lastIndexOf("/");
-    if (start > 0) {
-      int end = key.lastIndexOf(".");
-      if (end < 0) end = key.length();
-      key.substr(name, start + 1, end);
-      out.print(key.c_str());
-    } else {
-      out.print(name);
-    }
+    int end = key.lastIndexOf(".");
+    // a dot before the last slash is not an extension
+    if (end <= start) end = key.length();
+    key.substr(name, start + 1, end);
+    out.print(key.isEmpty() ? name : key.c_str());
   }
 
   /**
@@ -582,11 +422,16 @@ class KARadioCommands {
    * @brief List stations from input_files
    *
    * @param out Output stream
-   * @param specific_index Index to show (-1 for all)
+   * @param specific_index 0-based index to show (-1 for all)
    */
   static void listFromInputFiles(Print& out, int specific_index) {
-    if (specific_index > 0) {
-      printListItem(out, specific_index, input_files[specific_index-1].c_str());
+    if (specific_index >= 0) {
+      if (specific_index < input_files.size()) {
+        printListItem(out, specific_index + 1,
+                      input_files[specific_index].c_str());
+      } else {
+        TELNET_LOGW("No item found at index %d", specific_index + 1);
+      }
       return;
     }
 
@@ -605,11 +450,15 @@ class KARadioCommands {
    * @brief List stations from input_files_refs
    *
    * @param out Output stream
-   * @param specific_index Index to show (-1 for all)
+   * @param specific_index 0-based index to show (-1 for all)
    */
   static void listFromInputFileRefs(Print& out, int specific_index) {
-    if (specific_index > 0) {
-      printListItem(out, specific_index, input_files_refs[specific_index-1]);
+    if (specific_index >= 0) {
+      if (specific_index < input_files_refs.size()) {
+        printListItem(out, specific_index + 1, input_files_refs[specific_index]);
+      } else {
+        TELNET_LOGW("No item found at index %d", specific_index + 1);
+      }
       return;
     }
 
@@ -629,7 +478,7 @@ class KARadioCommands {
    *
    * @param source The AudioSource to list from
    * @param out Output stream
-   * @param specific_index Index to show (-1 for all)
+   * @param specific_index 0-based index to show (-1 for all)
    */
   static void listFromAudioSource(AudioSource& source, Print& out,
                                   int specific_index) {

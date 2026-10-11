@@ -9,6 +9,13 @@ namespace telnet {
 static String current_dir = "/";  // Default to root directory
 static int max_file_length = 60;
 
+// Mode to open a file without truncating it (on ESP32 FILE_WRITE truncates)
+#ifdef FILE_APPEND
+#define SD_FILE_APPEND FILE_APPEND
+#else
+#define SD_FILE_APPEND FILE_WRITE
+#endif
+
 /**
  * @brief Class providing SD card file commands for TinyTelnetServer
  *
@@ -16,17 +23,18 @@ static int max_file_length = 60;
  * - ls: List directory contents
  * - cat: Display file contents
  * - mv: Move/rename files
- * - rm: Remove files/directories
+ * - rm [-r]: Remove files/directories
  * - mkdir: Create directories
  * - cp: Copy files
  * - df: Show disk space information
  * - touch: Create empty files or update timestamps
  * - write: Write text to files
- * - head: Display first lines of a file
- * - pwd: print current directopy
+ * - head [-n lines]: Display first lines of a file
+ * - pwd: print current directory
  * - cd: change directory
  *
- * The SD API does nto support cd and pwd, so we simulate this functionality.
+ * The SD API does not support cd and pwd, so we simulate this functionality.
+ * See SDFileCommands.md for the Windows style command names.
  *
  * @copyright GPLv3
  */
@@ -99,8 +107,8 @@ class SDFileCommands {
     String filename = resolveName(parameters[0].c_str());
 
     if (SD.exists(filename.c_str())) {
-      // File exists, open and close to update timestamp
-      File file = SD.open(filename.c_str(), FILE_WRITE);
+      // File exists, open (w/o truncating) and close to update timestamp
+      File file = SD.open(filename.c_str(), SD_FILE_APPEND);
       if (!file) {
         out.print("Error: Could not update file: ");
         out.println(filename);
@@ -169,23 +177,27 @@ class SDFileCommands {
    */
   static bool cmd_head(telnet::Str& cmd, telnet::Vector<telnet::Str> parameters,
                        Print& out, TinySerialServer* self) {
-    if (parameters.size() != 1 || parameters[0].length() == 0) {
+    int numLines = 10;  // Default
+    int fileIndex = 0;
+
+    // Check for -n parameter
+    if (parameters.size() == 3 && parameters[0] == "-n" &&
+        parameters[1].length() > 0) {
+      numLines = atoi(parameters[1].c_str());
+      fileIndex = 2;
+    } else if (parameters.size() != 1) {
+      fileIndex = -1;
+    }
+
+    if (fileIndex < 0 || parameters[fileIndex].length() == 0 ||
+        numLines <= 0) {
       out.println("Usage: head [-n lines] <filename>");
       return false;
     }
 
-    int numLines = 10;  // Default
-
     // resolve file name
-    String fstr = resolveName(parameters[0].c_str());
+    String fstr = resolveName(parameters[fileIndex].c_str());
     const char* filename = fstr.c_str();
-
-    // Check for -n parameter
-    if (parameters.size() > 2 && parameters[0] == "-n" &&
-        parameters[1].length() > 0) {
-      numLines = atoi(parameters[1].c_str());
-      filename = parameters[2].c_str();
-    }
 
     if (!SD.exists(filename)) {
       out.print("Error: File not found: ");
@@ -373,15 +385,16 @@ class SDFileCommands {
              totalGB, totalBytes);
     out.println(buffer);
 
-    snprintf(buffer, sizeof(buffer), "Used Space:  %.2f GB (%lld bytes)",
+    snprintf(buffer, sizeof(buffer), "Used Space:  %.2f GB (%llu bytes)",
              usedGB, usedBytes);
     out.println(buffer);
 
-    snprintf(buffer, sizeof(buffer), "Free Space:  %.2f GB (%lld bytes)",
+    snprintf(buffer, sizeof(buffer), "Free Space:  %.2f GB (%llu bytes)",
              freeGB, freeBytes);
     out.println(buffer);
 
-    float usedPercent = (usedBytes * 100.0) / totalBytes;
+    float usedPercent =
+        totalBytes == 0 ? 0.0 : (usedBytes * 100.0) / totalBytes;
     snprintf(buffer, sizeof(buffer), "Used: %.1f%%", usedPercent);
     out.println(buffer);
     out.println();
@@ -430,10 +443,10 @@ class SDFileCommands {
     out.println("Type      Size");
     
 
-    int start = 0;
-
     File entry;
     while (entry = dir.openNextFile()) {
+      // some implementations provide the full path
+      int start = 0;
       if (StrView(entry.name()).startsWith(path)) {
         start = strlen(path);
         if (entry.name()[start] == '/') 
@@ -441,7 +454,8 @@ class SDFileCommands {
       }
       // Skip hidden files
       if (entry.name()[start] == '.') {
-        continue;  
+        entry.close();
+        continue;
       }
       // Print filename with padding
       const char* name = entry.name() + start;
@@ -805,29 +819,27 @@ class SDFileCommands {
     // Remove all files in directory
     File file;
     while (file = dir.openNextFile()) {
-      char filePath[100];  // Adjust size as needed
-
-      // Construct full path
-      strcpy(filePath, dirPath);
-
-      // Add slash if needed
-      if (dirPath[strlen(dirPath) - 1] != '/') {
-        strcat(filePath, "/");
+      // Construct full path: some implementations provide the full path
+      String filePath;
+      if (file.name()[0] == '/') {
+        filePath = file.name();
+      } else {
+        filePath = dirPath;
+        if (!filePath.endsWith("/")) filePath += "/";
+        filePath += file.name();
       }
-
-      strcat(filePath, file.name());
 
       if (file.isDirectory()) {
         // Recursively remove subdirectory
         file.close();
-        if (!removeDirectory(filePath, out)) {
+        if (!removeDirectory(filePath.c_str(), out)) {
           dir.close();
           return false;
         }
       } else {
         // Remove file
         file.close();
-        if (!SD.remove(filePath)) {
+        if (!SD.remove(filePath.c_str())) {
           out.print("Failed to remove: ");
           out.println(filePath);
           dir.close();

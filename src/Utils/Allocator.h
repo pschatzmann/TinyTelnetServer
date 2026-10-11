@@ -122,10 +122,15 @@ class AllocatorExt : public Allocator {
  */
 
 class AllocatorESP32 : public Allocator {
+ public:
   AllocatorESP32(int caps = MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL) {
     this->caps = caps;
   }
-  void* do_allocate(size_t size) {
+
+ protected:
+  int caps = 0;
+
+  void* do_allocate(size_t size) override {
     void* result = nullptr;
     if (size == 0) size = 1;
     result = heap_caps_calloc(1, size, caps);
@@ -135,9 +140,6 @@ class AllocatorESP32 : public Allocator {
     }
     return result;
   }
-
- protected:
-  int caps = 0;
 };
 
 #endif

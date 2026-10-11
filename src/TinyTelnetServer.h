@@ -52,28 +52,28 @@ class TinyTelnetServer : public TinySerialServer {
 
     // process all clients
     for (Client& client : clients) {
-      if (client.connected()) {
-        // process the new client with standard functionality
-        if (client.available() > 3) {
-          TELNET_LOGI("available: %d bytes", client.available());
-          char input[max_input_buffer_size];
-          int len = readLine(client, input, max_input_buffer_size);
-          // process command codes
-          int start = parseTelnetCommands(input, len, client);
-          TELNET_LOGD("len: %d - start: %d", len, start);
-          // end if all telnet commands are processed
-          if (start == len) return true;
+      if (client.connected() && client.available() > 0) {
+        TELNET_LOGI("available: %d bytes", client.available());
+        char input[max_input_buffer_size];
+        int len = readLine(client, input, max_input_buffer_size);
+        if (len <= 0) continue;
+        // process command codes
+        int start = parseTelnetCommands(input, len, client);
+        TELNET_LOGD("len: %d - start: %d", len, start);
+        // end if all telnet commands are processed
+        if (start == len) return true;
 
-          // process user command
-          return processCommand(input + start, client);
-        } else {
-          // no data available
-          delay(no_connect_delay);
-        }
+        // process user command
+        return processCommand(input + start, client);
       }
     }
+    // no data available
+    if (no_connect_delay > 0) delay(no_connect_delay);
     return false;
   }
+
+  /// Defines the delay in ms when no client has sent any data (default 0)
+  void setNoConnectDelay(int delayMs) { no_connect_delay = delayMs; }
 
   /// provide number of clients
   int count() { return clients.size(); }
@@ -152,21 +152,23 @@ class TinyTelnetServer : public TinySerialServer {
     TELNET_LOGD("parseTelnetCommands: %d", len);
     int start = 0;
     char cmd[80];
-    while (cmds[start] == IAC) {
-      int len = 3;
-      if (cmds[start + 1] == SB) {
-        // subnegotiation
+    while (start < len && cmds[start] == IAC) {
+      int cmd_len = 3;
+      if (start + 1 < len && cmds[start + 1] == SB) {
+        // subnegotiation: IAC SB ... IAC SE
         TELNET_LOGD("---> subnegotiation %d", start + 1);
         int end = start + 2;
-        while (cmds[end] != SE && end < len) {
+        while (end < len && cmds[end] != SE) {
           end++;
         }
-        assert(cmds[end] == SE);
-        len = end - start;
+        cmd_len = end - start + 1;  // include SE
       }
-      strncpy(cmd, cmds + start, len);
-      processTelnetCommand(cmd, len, client);
-      start += len;
+      // limit to the available data
+      if (start + cmd_len > len) cmd_len = len - start;
+      int copy_len = cmd_len < (int)sizeof(cmd) ? cmd_len : sizeof(cmd);
+      memcpy(cmd, cmds + start, copy_len);
+      if (copy_len >= 3) processTelnetCommand(cmd, copy_len, client);
+      start += cmd_len;
     }
 
     return start;
