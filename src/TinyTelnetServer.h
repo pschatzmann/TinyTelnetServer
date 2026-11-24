@@ -48,7 +48,7 @@ class TinyTelnetServer : public TinySerialServer {
     if (!is_active) return false;
     
     // reconnect
-    connectClients();
+    if (!connectClients()) return false;
 
     // process all clients
     for (Client& client : clients) {
@@ -121,7 +121,8 @@ class TinyTelnetServer : public TinySerialServer {
   }
 
   /// Acccepts new clients
-  void connectClients() {
+  bool connectClients() {
+    if (p_server == nullptr) return false;
     auto tmp = p_server->accept();
     if (tmp.connected()) {
       tmp.setTimeout(CLIENT_TIMEOUT_MS);
@@ -134,6 +135,7 @@ class TinyTelnetServer : public TinySerialServer {
       active_clients = countActive();
       TELNET_LOGI("active clients: %d", active_clients);
     }
+    return true;
   }
 
   /// Adds a new client to the list of clients
